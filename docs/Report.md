@@ -151,7 +151,7 @@ Prometheus скрейпит `/actuator/prometheus` каждые 15 с (видн�
 После исправления `spring.application.name` и включения `_bucket` (`publishPercentileHistogram()`) `histogram_quantile` в Grafana начал возвращать значения.
 
 ![Grafana dashboard1](images/grafanabefore.png)
-![Grafana dashboard2](images/grafanabefore.png)
+![Grafana dashboard2](images/grafanaafter.png)
 
 ### Нагрузочный тест: throughput и latency
 
