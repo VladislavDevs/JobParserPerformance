@@ -4,6 +4,9 @@
 
 Проект — парсер вакансий с открытого API «Работа России» (`opendata.trudvsem.ru`). Приложение собирает `externalId`, название, компанию, зарплату, город, дату публикации и требования, сохраняет их в H2 и отдаёт через веб-эндпоинты. В работе добавлены Micrometer-метрики, Prometheus и Grafana, нагрузочное тестирование JMeter, микробенчмарки JMH, профилирование VisualVM, анализ GC-логов и распределённый трейсинг OpenTelemetry + Jaeger. Исследование сравнивает контрольный (baseline) и оптимизированный режимы работы сервиса.
 
+### Ссылки на презентацию  и отчет:
+[Отчёт и материалы](https://github.com/VladislavDevs/JobParserPerformance/tree/main/docs)
+
 ## Быстрая проверка
 
 1. Установите JDK 21. Команда `java -version` должна показывать версию 21.
@@ -42,8 +45,6 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/fetch?page=0&size=50" -Method 
 Контексты общаются через DTO/сущность `Vacancy` и ограниченную очередь — прямых вызовов storage-слоя из ingestion нет.
 
 Поток данных: `fetchAndQueueVacancies` наполняет `ArrayBlockingQueue<Vacancy>` ёмкостью 10 000 → `@Scheduled(fixedDelay = 15_000)` забирает пачку до 100 элементов → `ThreadPoolTaskExecutor` (`core=4`, `max=8`, `queue=1000`, префикс `parser-`) → `saveVacancy`. При переполнении очереди вакансия отклоняется с предупреждением, а `externalId` удаляется из `processedIds`, чтобы данные не терялись навсегда. `TaskDecorator` с `Context.current().wrap(runnable)` пробрасывает OTel-контекст в пул, поэтому `save.vacancy` становится дочерним к `scheduledDrainQueue`.
-
-В коде нет `synchronized`-методов с I/O: `repository.save(...)` и `WebClient` вызываются вне критических секций. Счётчик сохранённых записей — `LongAdder`.
 
 ## Проверка через HTTP
 
