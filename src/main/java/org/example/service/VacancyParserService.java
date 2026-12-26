@@ -20,11 +20,12 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.LongAdder;
 
 @Service
 public class VacancyParserService {
@@ -41,20 +42,22 @@ public class VacancyParserService {
 
     private final BlockingQueue<Vacancy> vacancyQueue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
     private final Set<String> processedIds = ConcurrentHashMap.newKeySet();
-    private final LongAdder savedTotal = new LongAdder();
 
     private final ThreadPoolTaskExecutor parserExecutor;
+    private final VacancyBatchService batchService;
 
     public VacancyParserService(WebClient trudvsemWebClient,
                                 VacancyRepository repository,
                                 ParserMetrics metrics,
                                 ObjectMapper objectMapper,
-                                OpenTelemetry openTelemetry) {
+                                OpenTelemetry openTelemetry,
+                                VacancyBatchService batchService) {
         this.trudvsemWebClient = trudvsemWebClient;
         this.repository = repository;
         this.metrics = metrics;
         this.objectMapper = objectMapper;
         this.tracer = openTelemetry.getTracer("jobparser");
+        this.batchService = batchService;
 
         this.parserExecutor = new ThreadPoolTaskExecutor();
         this.parserExecutor.setCorePoolSize(4);
@@ -81,7 +84,7 @@ public class VacancyParserService {
                 try {
                     Thread.sleep(10_000);
                     log.info("[DAEMON] В очереди: {}, уникальных ID: {}, сохранено: {}",
-                            vacancyQueue.size(), processedIds.size(), savedTotal.sum());
+                            vacancyQueue.size(), processedIds.size(), batchService.getSavedTotal());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     break;
@@ -263,19 +266,16 @@ public class VacancyParserService {
 
             processedIds.add(id);
 
-            if (repository.existsByExternalId(id)) {
-                log.info("[PARSE ONE] Уже есть в БД: {}", id);
-                span.setAttribute("save.duplicate", true);
-                span.setStatus(StatusCode.OK);
-                return;
-            }
-
             Vacancy vacancy = mapToEntity(v, id);
-            repository.save(vacancy);
-            savedTotal.increment();
-            metrics.recordSuccess(System.currentTimeMillis() - start, 1);
-            log.info("[PARSE ONE] Сохранено: {} | {}", vacancy.getTitle(), vacancy.getCity());
-            span.setAttribute("save.result", "inserted");
+            boolean inserted = batchService.saveSingle(vacancy);
+
+            if (inserted) {
+                log.info("[PARSE ONE] Сохранено: {} | {}", vacancy.getTitle(), vacancy.getCity());
+                span.setAttribute("save.result", "inserted");
+            } else {
+                log.info("[PARSE ONE] Дубликат или ошибка сохранения: {}", id);
+                span.setAttribute("save.duplicate", true);
+            }
             span.setStatus(StatusCode.OK);
 
         } catch (Exception e) {
@@ -335,53 +335,22 @@ public class VacancyParserService {
     @Scheduled(fixedDelay = 15_000)
     public void scheduledDrainQueue() {
         if (vacancyQueue.isEmpty()) return;
-        log.info("[SCHEDULED] Забираем из очереди, размер: {}", vacancyQueue.size());
 
-        int drained = 0;
-        while (drained < DRAIN_BATCH) {
-            Vacancy v = vacancyQueue.poll();
-            if (v == null) break;
-            drained++;
-            parserExecutor.execute(() -> saveVacancy(v));
-        }
-        log.info("[SCHEDULED] Отправлено на сохранение: {}", drained);
-    }
+        List<Vacancy> batch = new ArrayList<>(DRAIN_BATCH);
+        vacancyQueue.drainTo(batch, DRAIN_BATCH);
+        if (batch.isEmpty()) return;
 
-    private void saveVacancy(Vacancy v) {
-        Span span = tracer.spanBuilder("save.vacancy")
-                .setSpanKind(SpanKind.INTERNAL)
-                .setAttribute("vacancy.id", v.getExternalId())
-                .startSpan();
-
-        long start = System.currentTimeMillis();
-
-        try (Scope scope = span.makeCurrent()) {
-            if (repository.existsByExternalId(v.getExternalId())) {
-                span.setAttribute("save.duplicate", true);
-                span.setStatus(StatusCode.OK);
-                log.debug("[SAVE] Уже есть в БД: {}", v.getExternalId());
-                return;
+        log.info("[SCHEDULED] Забираем из очереди: {}", batch.size());
+        parserExecutor.execute(() -> {
+            try {
+                batchService.saveBatch(batch);
+            } catch (Exception e) {
+                log.error("[SCHEDULED] Батч не сохранён (откачен), размер={}", batch.size(), e);
             }
-
-            repository.save(v);
-            savedTotal.increment();
-            metrics.recordSuccess(System.currentTimeMillis() - start, 1);
-            log.info("[SAVED] {} | {}", v.getTitle(), v.getCity());
-
-            span.setAttribute("save.result", "inserted");
-            span.setStatus(StatusCode.OK);
-
-        } catch (Exception e) {
-            span.recordException(e);
-            span.setStatus(StatusCode.ERROR, e.getMessage());
-            metrics.recordError(System.currentTimeMillis() - start);
-            log.error("[SAVE] Ошибка сохранения externalId={}", v.getExternalId(), e);
-        } finally {
-            span.end();
-        }
+        });
     }
 
     public long getSavedTotal() {
-        return savedTotal.sum();
+        return batchService.getSavedTotal();
     }
 }
