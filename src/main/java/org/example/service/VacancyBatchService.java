@@ -1,5 +1,6 @@
 package org.example.service;
 
+import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
@@ -28,10 +29,10 @@ public class VacancyBatchService {
 
     public VacancyBatchService(VacancyRepository repository,
                                ParserMetrics metrics,
-                               Tracer tracer) {
+                               OpenTelemetry openTelemetry) {
         this.repository = repository;
         this.metrics = metrics;
-        this.tracer = tracer;
+        this.tracer = openTelemetry.getTracer("jobparser");
     }
 
     /**
