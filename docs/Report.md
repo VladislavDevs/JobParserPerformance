@@ -19,7 +19,7 @@
 
 ---
 
-## Spring Boot Actuator: обзор метрик, thread dump, HTTP-запросы (5 баллов)
+## Spring Boot Actuator: обзор метрик, thread dump, HTTP-запросы
 
 ### Подключение Actuator и обзор метрик
 
@@ -53,7 +53,7 @@ management:
 
 ### Анализ thread dump (`/actuator/threaddump`)
 
-Снято `2026-12-22 18:11:38` через VisualVM (JMX `localhost:9010`), всего потоков: **70** (в UI: 64 live / 59 daemon).
+Снято `2026-12-22 18:11:38` через VisualVM (JMX `localhost:9010`), всего потоков: **70**.
 
 | Категория | Потоки | Состояние | Комментарий |
 |---|---|---|---|
@@ -69,9 +69,8 @@ management:
 **Интерпретация:**
 
 1. `BLOCKED (on object monitor)` и deadlock **не обнаружены** — критические секции не конкурируют.
-2. Дамп снят в покое: Tomcat-исполнители в `WAITING` на `TaskQueue.take`, reactor-потоки — на селекторе. Для проверки конкуренции под нагрузкой нужен дамп во время прогона JMeter.
-3. 28 потоков `reactor-http-nio-*` — по одному на ядро; при необходимости ограничиваются `-Dio.netty.eventLoopThreads=4`.
-4. `http-nio-8080-exec-1` имеет `cpu=968,75 ms` за `elapsed=16,26 s` — суммарное CPU-время потока с рождения.
+2. 28 потоков `reactor-http-nio-*` — по одному на ядро; при необходимости ограничиваются `-Dio.netty.eventLoopThreads=4`.
+3. `http-nio-8080-exec-1` имеет `cpu=968,75 ms` за `elapsed=16,26 s` — суммарное CPU-время потока с рождения.
 
 **CPU / Sampler:** до оптимизации горячие методы — `ObjectMapper.readTree`, конкатенация строк в `formatSalary`, ожидание ответа в `WebClient`. После — смещение к `WebClient`, `repository.save` (JDBC), `ConcurrentHashMap.add`; `BLOCKED` отсутствуют.
 
@@ -87,11 +86,9 @@ management:
 | `/vacancies` | GET | 200 | ~0 | чтение H2, контрольный |
 | `/**` (прочие) | GET | 200 | ~0 | Actuator и статика |
 
-Важно: `status=200` у `/api/fetch` не означает успешный сбор — контроллер всегда отвечает `200 OK`, а исключения внутри `fetchAndQueueVacancies` ловятся в `catch (Exception e)`. Реальные успехи/ошибки видны в кастомных метриках.
-
 ---
 
-## Prometheus + Grafana, нагрузочный тест JMeter, транзакции, индексы (7 баллов)
+## Prometheus + Grafana, нагрузочный тест JMeter, транзакции, индексы
 
 ### Интеграция с Prometheus
 
@@ -148,6 +145,8 @@ Prometheus скрейпит `/actuator/prometheus` каждые 15 с (видн�
 | CPU приложения | пик 0,0403 (4%), в покое 0,0005 |
 
 После исправления `spring.application.name` и включения `_bucket` (`publishPercentileHistogram()`) `histogram_quantile` в Grafana начал возвращать значения.
+
+![Grafana dashboard1](images/grafanabefore.png)
 
 ### Нагрузочный тест: throughput и latency
 
@@ -210,7 +209,7 @@ alter table if exists vacancy add constraint idx_vacancy_external_id unique (ext
 
 ---
 
-## Кастомные метрики Micrometer, JMH, анализ GC (12 баллов)
+## Кастомные метрики Micrometer, JMH, анализ GC
 
 ### Кастомные метрики
 
@@ -261,7 +260,7 @@ management:
 
 ### Микробенчмарки JMH: сравнение многопоточных решений
 
-JMH 1.37 (`scope=test`), `@BenchmarkMode(Mode.AverageTime)`, `@OutputTimeUnit(TimeUnit.MILLISECONDS)`, `@Warmup(iterations=3)`, `@Measurement(iterations=5)`, `@Fork(1)`. 50 000 синтетических вакансий, результат потребляется `Blackhole`. Профиль `-prof gc` в прогоне не использовался — аллокации не измерялись.
+JMH 1.37 (`scope=test`), `@BenchmarkMode(Mode.AverageTime)`, `@OutputTimeUnit(TimeUnit.MILLISECONDS)`, `@Warmup(iterations=3)`, `@Measurement(iterations=5)`, `@Fork(1)`. 50 000 вакансий, результат потребляется `Blackhole`. Профиль `-prof gc` в прогоне не использовался — аллокации не измерялись.
 
 | Реализация | Время, мс/операцию |
 |---|---:|
