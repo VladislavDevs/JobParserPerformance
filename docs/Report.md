@@ -74,6 +74,8 @@ management:
 
 **CPU / Sampler:** до оптимизации горячие методы — `ObjectMapper.readTree`, конкатенация строк в `formatSalary`, ожидание ответа в `WebClient`. После — смещение к `WebClient`, `repository.save` (JDBC), `ConcurrentHashMap.add`; `BLOCKED` отсутствуют.
 
+![VisualVM](images/visualVMAfter.png)
+
 ### Анализ HTTP-запросов (`/actuator/metrics/http.server.requests`)
 
 Метрика разбита по тегам `uri`, `method`, `status`, `outcome`. Фактические значения из Actuator и Grafana:
@@ -115,6 +117,8 @@ management:
 
 Prometheus скрейпит `/actuator/prometheus` каждые 15 с (видно по `rate ≈ 0.065 req/s` на графиках). Метрики поставляются с тегом `application="jobparser"` — в baseline тег выходил буквальной строкой `${spring.application.name}`, потому что `spring.application.name` не был задан; исправление — `spring.application.name: jobparser` в `application.yml`.
 
+![Jmeter](images/jmeter.png)
+
 ### Дашборд Grafana
 
 Дашборд собран из панелей (скриншоты — в приложении к работе):
@@ -147,6 +151,7 @@ Prometheus скрейпит `/actuator/prometheus` каждые 15 с (видн�
 После исправления `spring.application.name` и включения `_bucket` (`publishPercentileHistogram()`) `histogram_quantile` в Grafana начал возвращать значения.
 
 ![Grafana dashboard1](images/grafanabefore.png)
+![Grafana dashboard2](images/grafanabefore.png)
 
 ### Нагрузочный тест: throughput и latency
 
@@ -336,7 +341,7 @@ GC по логам (до/после):
 | Classes | 18 434 | 22 880 | +4 446 (+24,1%) |
 | Instances | 607 955 | 772 030 | +164 075 (+27,0%) |
 | Classloaders | 53 | 52 | −1 |
-| GC Roots | 4 739 | 5 852 | +1 113 (+23,5%) |
+| GC Roots | 4 739 | 5 852 | +1 3 (+23,5%) |
 | Objects Pending for Finalization | 0 | 0 | — |
 
 Классы по размеру экземпляров:
