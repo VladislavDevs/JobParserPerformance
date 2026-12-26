@@ -419,6 +419,9 @@ GC по логам (до/после):
 - Все `save.vacancy` — дочерние к `scheduledDrainQueue`: `TaskDecorator` работает.
 - Связь с `POST /api/fetch`: `fetch.queued = 5` → 5 вакансий в очереди → 5 `save.vacancy`.
 
+![Jaeger1](images/jaeger1.png)
+![Jaeger2](images/jaeger2.png)
+
 **Error-трейсы `POST /api/fetch` (2 шт., 23.5 / 33.3 с):**
 
 ```
